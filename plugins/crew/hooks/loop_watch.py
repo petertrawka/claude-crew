@@ -21,18 +21,25 @@ import sys
 
 
 def command_key(command):
+    """The test command a Bash line runs, and whether its exit code is the test's own.
+
+    Claude usually runs tests as `pytest -q 2>&1 | grep FAILED | head`. The key is the part before the first
+    pipe or command separator, so every grep variant counts as the same command. After a pipe, `;` or `||`
+    the exit code belongs to the last command (grep, head, true), so it can't be trusted.
+    """
     if not isinstance(command, str) or len(command) > 2048:
-        return None
+        return None, True
     words = shlex.split(command)
     while words and words[0] == 'cd' and '&&' in words:
         words = words[words.index('&&') + 1:]
-    while words and words[-1] == '2>&1':
-        words.pop()
-    if '|' in words:
-        index = words.index('|')
-        if words[index + 1:index + 2] == ['tail']:
-            words = words[:index]
-    while words and words[-1] == '2>&1':
+    trust_exit = True
+    for i, w in enumerate(words):
+        if w in ('|', '||', ';', '&&') or w.endswith(';'):
+            if w != '&&':
+                trust_exit = False
+            words = words[:i] + ([w[:-1]] if w.endswith(';') and w != ';' and w[:-1] else [])
+            break
+    while words and words[-1] in ('2>&1', '2>/dev/null'):
         words.pop()
     if not words:
         return None
@@ -44,7 +51,7 @@ def command_key(command):
     if probe[:1] == ['npx']:
         probe = probe[1:]
     if not probe:
-        return None
+        return None, True
     executable = os.path.basename(probe[0])
     args = probe[1:]
     direct = {'pytest', 'jest', 'vitest', 'tsc', 'ruff', 'mypy', 'eslint'}
@@ -59,7 +66,33 @@ def command_key(command):
         matched = bool(args) and args[0] in {'test', 'build', 'check'}
     elif executable == 'node':
         matched = '--test' in args
-    return shlex.join(words) if matched else None
+    return (shlex.join(words) if matched else None), trust_exit
+
+
+def output_text(event):
+    response = event.get('tool_response', {})
+    parts = [str(event.get('error', ''))]
+    if isinstance(response, dict):
+        parts += [str(response.get(k, '')) for k in ('stdout', 'stderr', 'output', 'error')]
+    else:
+        parts.append(str(response))
+    return '\n'.join(parts)
+
+
+FAIL_MARK = re.compile(r'\b[1-9]\d* (?:failed|errors?)\b|^FAILED\b|^(?:FAIL|ERROR): |^# fail [1-9]|^not ok \d|'
+                       r'^--- FAIL|test result: FAILED|Tests?:\s+[1-9]\d* failed|error TS\d+|^Traceback', re.M)
+PASS_MARK = re.compile(r'\b\d+ passed\b|^OK\b|^# fail 0\b|^ok\s|test result: ok|Tests?:\s+\d+ passed|'
+                       r'^PASS\b', re.M)
+
+
+def piped_verdict(event):
+    """Pass or fail read from the test's own summary lines, for a piped command. None = can't tell."""
+    text = output_text(event)
+    if FAIL_MARK.search(text):
+        return True
+    if PASS_MARK.search(text):
+        return False
+    return None
 
 
 def failed(event):
@@ -87,6 +120,9 @@ def failed(event):
 ERROR_LINE = re.compile(r'FAILED|ERROR|Error|error[:\s]|assert|Exception|Traceback|panicked|\bfailed\b|✗|×')
 
 
+TEST_LINE = re.compile(r'(?:FAILED|ERROR) \S+::\S+|(?:FAIL|ERROR): \S+ \(|not ok \d+ |--- FAIL: ')
+
+
 def error_signature(event):
     """A fingerprint of the error, so a changed error counts as progress, not a loop.
 
@@ -100,7 +136,10 @@ def error_signature(event):
     else:
         parts.append(str(response))
     lines = [l.strip() for l in '\n'.join(parts).splitlines() if l.strip()]
-    picked = [l for l in lines if ERROR_LINE.search(l)] or lines[-5:]
+    # The failing tests themselves, when the runner names them: these lines look the same whatever grep
+    # or head Claude put after the command, so a rerun with a different filter is still the same error.
+    picked = [l for l in lines if TEST_LINE.match(l)]
+    picked = picked or [l for l in lines if ERROR_LINE.search(l)] or lines[-5:]
     clean = []
     for l in picked:
         l = re.sub(r'\b\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds)\b', '<t>', l)
@@ -125,10 +164,12 @@ def main():
         session = event.get('session_id', '')
         if not isinstance(session, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', session):
             return
-        key = command_key(event.get('tool_input', {}).get('command'))
+        key, trust_exit = command_key(event.get('tool_input', {}).get('command'))
         if not key:
             return
-        failure = failed(event)
+        failure = failed(event) if trust_exit else piped_verdict(event)
+        if failure is None:
+            return
         folder = os.path.join(data, 'loops')
         os.makedirs(folder, exist_ok=True)
         # Lock the state itself so parallel Bash completions cannot lose updates.

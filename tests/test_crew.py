@@ -352,8 +352,10 @@ class CrewTest(unittest.TestCase):
 
     def test_loop_twice_fail_nudge_once_and_normalisation(self):
         self.crew.takeoff(self.data)
-        self.assertIsNone(self.loop(command='cd "some folder" && pytest   -q 2>&1 | tail -20'))
-        out = self.loop()
+        # Through a pipe the exit code is tail's, so the verdict comes from pytest's own summary line.
+        piped = {"exit_code": 0, "stdout": "FAILED t.py::test_x - assert 1 == 2\n1 failed in 0.2s"}
+        self.assertIsNone(self.loop(command='cd "some folder" && pytest   -q 2>&1 | tail -20', response=piped))
+        out = self.loop(response={"exit_code": 1, "stdout": "FAILED t.py::test_x - assert 1 == 2\n1 failed in 0.4s"})
         self.assertEqual(out["hookEventName"], "PostToolUse")
         self.assertIn("`pytest -q` has failed twice in a row", out["additionalContext"])
         self.assertNotIn("decision", out)
@@ -422,6 +424,36 @@ class CrewTest(unittest.TestCase):
         self.assertTrue(state["pytest"]["nudged"])
         open(path, "w").write("broken state")
         self.assertIsNone(self.loop())
+
+    def test_loop_grep_variants_are_one_command(self):
+        # Real pattern from use: the same failing test run through a different grep each time.
+        self.crew.takeoff(self.data)
+        fail = "FAILED test_runs_check.py::test_stop - AssertionError: 77 != 0\n1 failed, 12 passed in 0.8s"
+        self.assertIsNone(self.loop(command="python3 -m pytest -q test_runs_check.py 2>&1 | grep -E 'Error|^E ' | head -30",
+                                    response={"stdout": "E   AssertionError: 77 != 0\n" + fail}))
+        out = self.loop(command="python3 -m pytest -q test_runs_check.py 2>&1 | grep -E 'FAILED|passed|failed'",
+                        response={"stdout": fail})
+        self.assertIn("`python3 -m pytest -q test_runs_check.py` has failed twice", out["additionalContext"])
+
+    def test_loop_piped_exit_code_is_not_trusted(self):
+        self.crew.takeoff(self.data)
+        # grep found nothing (exit 1) because the tests passed: not a failure.
+        for _ in range(3):
+            self.assertIsNone(self.loop(command="pytest -q | grep FAILED", event="PostToolUseFailure",
+                                        response={"stdout": ""}))
+        # A passing summary through a pipe resets; a failing one counts.
+        cmd = "python3 -m unittest -q t 2>&1 | tail -3"
+        bad = {"stdout": "FAIL: test_a (t.T)\nFAILED (failures=1)"}
+        self.assertIsNone(self.loop(command=cmd, response=bad))
+        self.assertIsNone(self.loop(command=cmd, response={"stdout": "Ran 4 tests\nOK"}))
+        self.assertIsNone(self.loop(command=cmd, response=bad))
+        self.assertIsNotNone(self.loop(command="python3 -m unittest -q t; echo done",
+                                       response={"stdout": bad["stdout"] + "\ndone"}))
+        # node --test through two different greps, same failing test both times.
+        nf = {"stdout": "not ok 3 - stops the run\n# fail 1"}
+        self.assertIsNone(self.loop(command="node --test test/ 2>&1 | grep -E '^not ok|# fail'", response=nf))
+        self.assertIsNotNone(self.loop(command="node --test test/ 2>&1 | grep -B2 -A20 '^not ok' | head -40",
+                                       response=nf))
 
     def test_loop_registered_for_both_bash_events(self):
         path = os.path.join(HERE, "..", "plugins", "crew", "hooks", "hooks.json")
