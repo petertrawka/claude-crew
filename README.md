@@ -8,7 +8,7 @@
 | ---------------------------------------- | --------------------------------------- |
 | Everyday work: building, planning, fixing | Opus 5.5 at **medium** effort           |
 | Searching files, reading long logs       | Haiku 5.5 helpers                       |
-| A second opinion when a job is stuck     | Fable 5.2 as the **advisor**, only on named triggers |
+| A second opinion when a job is stuck     | Fable 5.2 as the **advisor**, opt-in, only on named triggers |
 
 The rules follow Anthropic's own advice: keep the main chat on one strong model, hand searching and log reading
 to a small model, let simple code pick the model rather than another model, and switch only at a natural break.
@@ -19,7 +19,8 @@ to a small model, let simple code pick the model rather than another model, and 
 
 - **Off until you say so.** Installing changes nothing. `/crew takeoff` switches it on, `/crew land` puts back
   exactly what takeoff changed.
-- **Touches three settings only** in `~/.claude/settings.json`: `model`, `advisorModel` and Opus's effort level.
+- **Touches two settings** in `~/.claude/settings.json`, `model` and Opus's effort level, plus `advisorModel` only
+  if you ask for the advisor with `/crew takeoff advisor` (it costs more per call, so it is off by default).
   It writes a receipt *before* changing anything, so land can undo it precisely. If you change one of those
   settings by hand while crew is on, land leaves your change alone and tells you.
 - **Adds a Haiku search helper** (`~/.claude/agents/Explore.md`, marked "made by crew"; land deletes it) and a
@@ -70,6 +71,7 @@ different, add this to the `env` block of `~/.claude/settings.json` (three-lette
 
 ```text
 /crew takeoff    switch on (then start a new chat)
+/crew takeoff advisor   same, plus Fable as the advisor (costs more per call)
 /crew land       switch off and put everything back (then start a new chat)
 /crew            is it on? what are my settings?
 /crew boost      this job is stuck: ask the advisor
@@ -96,7 +98,7 @@ The same steps are listed under `undo_by_hand` in `~/.claude/crew-receipt.json`;
 
 ## Requirements
 
-- Claude Code with access to Opus 5.5, Haiku 5.5 and Fable 5.2 (Fable as advisor)
+- Claude Code with access to Opus 5.5 and Haiku 5.5; Fable 5.2 only if you opt in to the advisor
 - Python 3 (standard library only)
 - macOS or Linux (`/crew log` opens the page with macOS `open`; Windows is untested)
 

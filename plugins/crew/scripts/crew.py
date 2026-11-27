@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """crew: switch Claude Code to the crew setup and back.
 
-  crew.py takeoff --data DIR   turn crew on (Opus, medium effort for Opus, Fable advisor)
+  crew.py takeoff --data DIR [advisor]   turn crew on (Opus, medium effort for Opus; Fable advisor only with "advisor")
   crew.py land    --data DIR   put back exactly what takeoff changed
   crew.py status  --data DIR   say whether crew is on, and show the three values
   crew.py log     --data DIR   build the flight log page and print where it is
@@ -35,12 +35,13 @@ MARKER = "made by crew"
 NOT_SET = "<not set>"
 OPUS_ID = "claude-opus-5-5"
 
-# The three values crew sets. Path inside settings.json -> value takeoff sets.
+# The values crew sets. Path inside settings.json -> value takeoff sets.
 TARGETS = [
     (("model",), "opus"),
     (("modelSettings", OPUS_ID, "effortLevel"), "medium"),
-    (("advisorModel",), "fable"),
 ]
+# The Fable advisor costs more per call, so it is opt-in: only "/crew takeoff advisor" sets it.
+ADVISOR_TARGET = (("advisorModel",), "fable")
 LABELS = {
     "model": "main model",
     "modelSettings." + OPUS_ID + ".effortLevel": "Opus effort",
@@ -464,7 +465,7 @@ class Lock:
 
 # ---------- commands ----------
 
-def takeoff(data_dir, cwd=None):
+def takeoff(data_dir, cwd=None, advisor=False):
     out = []
     existing = load_receipt(data_dir) or owned_backup(BACKUP)
     if existing:
@@ -482,7 +483,7 @@ def takeoff(data_dir, cwd=None):
         raise Stop("You already have your own ~/.claude/agents/Explore.md (not made by crew). "
                    "Crew won't overwrite it and changed nothing. Rename or move it, then run /crew takeoff again.")
     values, created_parents = [], []
-    for path, new in TARGETS:
+    for path, new in TARGETS + ([ADVISOR_TARGET] if advisor else []):
         values.append({"key": key_name(path), "old": get_path(data, path), "new": new})
         for parent in missing_parents(data, path):
             if parent not in created_parents:
@@ -539,7 +540,10 @@ def takeoff(data_dir, cwd=None):
     out.append(f"Receipt and manual undo steps saved outside the plugin: {BACKUP}")
     for n in overrides(cwd or os.getcwd()):
         out.append("Warning: " + n)
-    adv = advisor_active()
+    if not advisor:
+        out.append("  advisor: left as it was. To also get Fable as a second opinion on stuck jobs (it costs more "
+                   "per call), /crew land, then /crew takeoff advisor.")
+    adv = advisor_active() if advisor else None
     if adv is not None and "fable" not in adv.lower():
         out.append(f"Note: the advisor is not active (Claude Code says: {adv}). Your plan may need Fable access or a "
                    "one-time consent that only you can give with /model fable. Crew gives no consent itself.")
@@ -634,6 +638,7 @@ def status(data_dir):
     else:
         for path, new in TARGETS:
             out.append(f"  {LABELS[key_name(path)]}: now {show(get_path(data, path))} (crew would set {show(new)})")
+        out.append(f"  advisor: now {show(get_path(data, ADVISOR_TARGET[0]))} (crew sets Fable only with /crew takeoff advisor)")
     out.append("Commands: /crew takeoff (or /crew on), /crew land (or /crew off), /crew boost.")
     return out
 
@@ -715,7 +720,7 @@ def main(argv):
                 raise Stop("Crew's data folder is unknown. Run this through /crew, not by hand.")
             if cmd == "takeoff":
                 with Lock(data_dir):
-                    lines = takeoff(data_dir, cwd)
+                    lines = takeoff(data_dir, cwd, advisor="advisor" in argv[1:])
             elif cmd == "land":
                 with Lock(data_dir):
                     lines = land(data_dir)

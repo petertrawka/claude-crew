@@ -18,7 +18,8 @@ as it is, in a plain code block. Nothing else.
 
 ## `takeoff` or `on`
 
-1. Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/crew.py" takeoff --data "${CLAUDE_PLUGIN_DATA}" --cwd "$PWD"`.
+1. Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/crew.py" takeoff --data "${CLAUDE_PLUGIN_DATA}" --cwd "$PWD"`, adding
+   ` advisor` at the end only if the user's arguments contain the word "advisor" (the Fable advisor is opt-in).
 2. Show its output as it is, in a plain code block. Add nothing except what the next step says.
 3. If the output starts with "Crew stopped" because of an existing `Explore.md`, tell the user in one line to
    rename or move their file and run /crew takeoff again. Do not move it yourself.

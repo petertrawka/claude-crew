@@ -64,7 +64,7 @@ class CrewTest(unittest.TestCase):
 
     def test_takeoff_sets_three_values_and_land_restores_bytes(self):
         before = self.raw()
-        out = "\n".join(self.crew.takeoff(self.data))
+        out = "\n".join(self.crew.takeoff(self.data, advisor=True))
         s = self.settings()
         self.assertEqual(s["model"], "opus")
         self.assertEqual(s["advisorModel"], "fable")
@@ -86,7 +86,7 @@ class CrewTest(unittest.TestCase):
         self.assertIn("Start a new chat", out)
 
     def test_receipt_records_old_and_new_including_not_set(self):
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         r = json.load(open(os.path.join(self.data, "receipt.json")))
         vals = {v["key"]: v for v in r["values"]}
         self.assertEqual(vals["advisorModel"]["old"], "<not set>")
@@ -102,7 +102,7 @@ class CrewTest(unittest.TestCase):
             raise self.crew.Stop("simulated failure")
         self.crew.write_settings = boom
         with self.assertRaises(self.crew.Stop):
-            self.crew.takeoff(self.data)
+            self.crew.takeoff(self.data, advisor=True)
         self.crew.write_settings = orig
         self.assertTrue(os.path.exists(os.path.join(self.data, "receipt.json")))
         self.assertTrue(os.path.exists(self.crew.BACKUP))
@@ -115,7 +115,7 @@ class CrewTest(unittest.TestCase):
         d = {"theme": "dark"}
         self.write(d)
         before = self.raw()
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         s = self.settings()
         self.assertEqual(s["model"], "opus")
         self.assertEqual(s["modelSettings"], {"claude-opus-5-5": {"effortLevel": "medium"}})
@@ -123,9 +123,9 @@ class CrewTest(unittest.TestCase):
         self.assertEqual(self.raw(), before)
 
     def test_takeoff_twice_keeps_first_receipt(self):
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         r1 = open(os.path.join(self.data, "receipt.json")).read()
-        out = "\n".join(self.crew.takeoff(self.data))
+        out = "\n".join(self.crew.takeoff(self.data, advisor=True))
         self.assertIn("already on", out)
         self.assertEqual(open(os.path.join(self.data, "receipt.json")).read(), r1)
 
@@ -136,7 +136,7 @@ class CrewTest(unittest.TestCase):
         self.assertEqual(self.raw(), before)
 
     def test_unrelated_change_between_is_kept(self):
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         s = self.settings()
         s["theme"] = "light"
         s["newThing"] = {"a": 1}
@@ -150,7 +150,7 @@ class CrewTest(unittest.TestCase):
         self.assertIn("Changed since takeoff", out)
 
     def test_value_changed_by_hand_is_left_alone(self):
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         s = self.settings()
         s["modelSettings"]["claude-opus-5-5"]["effortLevel"] = "xhigh"  # user typed /effort
         s["advisorModel"] = "opus"  # user typed /advisor opus
@@ -164,7 +164,7 @@ class CrewTest(unittest.TestCase):
         self.assertIn("before crew it was not set", out)
 
     def test_advisor_turned_off_by_hand_is_reported_not_reset(self):
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         s = self.settings()
         del s["advisorModel"]  # /advisor off
         self.write(s)
@@ -176,13 +176,13 @@ class CrewTest(unittest.TestCase):
         open(self.explore(), "w").write("---\nname: Explore\nmodel: sonnet\n---\nmine\n")
         before = self.raw()
         with self.assertRaises(self.crew.Stop):
-            self.crew.takeoff(self.data)
+            self.crew.takeoff(self.data, advisor=True)
         self.assertEqual(self.raw(), before)
         self.assertFalse(os.path.exists(os.path.join(self.data, "receipt.json")))
         self.assertIn("mine", open(self.explore()).read())
 
     def test_land_never_deletes_explore_without_marker(self):
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         open(self.explore(), "w").write("---\nname: Explore\n---\nuser replaced it\n")
         out = "\n".join(self.crew.land(self.data))
         self.assertTrue(os.path.exists(self.explore()))
@@ -190,14 +190,14 @@ class CrewTest(unittest.TestCase):
 
     def test_leftover_crew_explore_is_adopted_and_removed(self):
         open(self.explore(), "w").write(self.crew.EXPLORE_TEXT)
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         self.crew.land(self.data)
         self.assertFalse(os.path.exists(self.explore()))
 
     def test_invalid_settings_stops_takeoff(self):
         self.write(None, raw="{ not json")
         with self.assertRaises(self.crew.Stop):
-            self.crew.takeoff(self.data)
+            self.crew.takeoff(self.data, advisor=True)
         self.assertEqual(self.raw(), "{ not json")
         self.assertFalse(os.path.exists(os.path.join(self.data, "receipt.json")))
         self.assertFalse(os.path.exists(self.explore()))
@@ -208,7 +208,7 @@ class CrewTest(unittest.TestCase):
         os.chmod(self.home, 0o555)
         try:
             with self.assertRaises(self.crew.Stop):
-                self.crew.takeoff(self.data)
+                self.crew.takeoff(self.data, advisor=True)
         finally:
             os.chmod(self.home, 0o755)
             os.chmod(p, 0o644)
@@ -217,13 +217,13 @@ class CrewTest(unittest.TestCase):
     def test_status_on_and_off(self):
         out = "\n".join(self.crew.status(self.data))
         self.assertIn("Crew is off", out)
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         out = "\n".join(self.crew.status(self.data))
         self.assertIn("Crew is ON", out)
         self.assertIn("advisor: now \"fable\", crew set \"fable\", before crew not set", out)
 
     def test_check_finds_leftovers(self):
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         out = "\n".join(self.crew.check())
         self.assertIn("advisor: fable", out)
         self.assertIn("Explore.md", out)
@@ -235,7 +235,7 @@ class CrewTest(unittest.TestCase):
     def test_shell_override_warning(self):
         os.environ["ANTHROPIC_MODEL"] = "sonnet"
         try:
-            out = "\n".join(self.crew.takeoff(self.data))
+            out = "\n".join(self.crew.takeoff(self.data, advisor=True))
         finally:
             del os.environ["ANTHROPIC_MODEL"]
         self.assertIn("ANTHROPIC_MODEL", out)
@@ -255,7 +255,7 @@ class CrewTest(unittest.TestCase):
     def test_existing_empty_model_settings_survives(self):
         self.write({"theme": "dark", "modelSettings": {}})
         before = self.raw()
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         self.crew.land(self.data)
         self.assertEqual(self.raw(), before)
 
@@ -263,12 +263,12 @@ class CrewTest(unittest.TestCase):
         self.write({"modelSettings": "odd"})
         before = self.raw()
         with self.assertRaises(self.crew.Stop):
-            self.crew.takeoff(self.data)
+            self.crew.takeoff(self.data, advisor=True)
         self.assertEqual(self.raw(), before)
         self.assertFalse(os.path.exists(os.path.join(self.data, "receipt.json")))
 
     def test_settings_changed_mid_land_stops(self):
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         raw, data = self.crew.read_settings()
         s = self.settings()
         s["modelSettings"]["claude-opus-5-5"]["effortLevel"] = "xhigh"  # changed after land's first read
@@ -285,7 +285,7 @@ class CrewTest(unittest.TestCase):
         before = self.raw()
         try:
             with self.assertRaises(self.crew.Stop):
-                self.crew.takeoff(self.data)
+                self.crew.takeoff(self.data, advisor=True)
         finally:
             self.crew.explore_state = orig
         self.assertIn("someone else's", open(self.explore()).read())
@@ -302,7 +302,7 @@ class CrewTest(unittest.TestCase):
     def test_history_and_keep(self):
         keepdir = os.path.join(self.tmp, "keep")
         self.crew.keep(self.data, keepdir)
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         out = "\n".join(self.crew.land(self.data))
         hist = [json.loads(x) for x in open(os.path.join(self.data, "history.jsonl"))]
         self.assertEqual([h["event"] for h in hist], ["takeoff", "land"])
@@ -317,7 +317,7 @@ class CrewTest(unittest.TestCase):
         r = subprocess.run(["python3", hook], input="{}", capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 0)
         self.assertEqual(r.stdout, "")
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         r = subprocess.run(["python3", hook], input="{}", capture_output=True, text=True, env=env)
         out = json.loads(r.stdout)
         self.assertIn("advisor", out["hookSpecificOutput"]["additionalContext"])
@@ -345,13 +345,13 @@ class CrewTest(unittest.TestCase):
     def test_loop_off_and_first_failure_silent(self):
         self.assertIsNone(self.loop())
         self.assertFalse(os.path.exists(os.path.join(self.data, "loops")))
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         self.assertIsNone(self.loop())
         self.crew.land(self.data)
         self.assertIsNone(self.loop())
 
     def test_loop_twice_fail_nudge_once_and_normalisation(self):
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         # Through a pipe the exit code is tail's, so the verdict comes from pytest's own summary line.
         piped = {"exit_code": 0, "stdout": "FAILED t.py::test_x - assert 1 == 2\n1 failed in 0.2s"}
         self.assertIsNone(self.loop(command='cd "some folder" && pytest   -q 2>&1 | tail -20', response=piped))
@@ -367,7 +367,7 @@ class CrewTest(unittest.TestCase):
         self.assertIsNotNone(self.loop(session="other-session"))
 
     def test_loop_changed_error_is_progress_not_a_loop(self):
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         a1 = {"exit_code": 1, "stdout": "FAILED test_a.py::test_x - assert 1 == 2\n1 failed in 0.04s"}
         a2 = {"exit_code": 1, "stdout": "FAILED test_a.py::test_x - assert 1 == 2\n1 failed in 0.31s"}
         b = {"exit_code": 1, "stdout": "FAILED test_a.py::test_y - KeyError: 'name'\n1 failed in 0.05s"}
@@ -377,14 +377,14 @@ class CrewTest(unittest.TestCase):
         self.assertIsNotNone(self.loop(response=a2))  # same error, only the timing differs
 
     def test_loop_pass_resets_consecutive_failures(self):
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         self.assertIsNone(self.loop())
         self.assertIsNone(self.loop(response={"exit_code": 0, "stdout": "failed is just a word"}))
         self.assertIsNone(self.loop())
         self.assertIsNotNone(self.loop())
 
     def test_loop_failure_event_and_output_fallbacks(self):
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         cases = [("PostToolUseFailure", {}), ("PostToolUse", {"is_error": True}),
                  ("PostToolUse", {"exitCode": 2}), ("PostToolUse", "Exit code 1\nOops"),
                  ("PostToolUse", {"stdout": "2 failed, 1 passed"}),
@@ -399,7 +399,7 @@ class CrewTest(unittest.TestCase):
         self.assertIsNone(self.loop())
 
     def test_loop_non_tests_and_junk_silent(self):
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         for command in ("ls", "echo pytest failed", "git status", "cat test.py", "npm install"):
             self.assertIsNone(self.loop(command=command))
             self.assertIsNone(self.loop(command=command))
@@ -409,7 +409,7 @@ class CrewTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.data, "loops")))
 
     def test_loop_recognises_runners_and_caps_state(self):
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         commands = ["pytest", "python -m pytest", "python3 -m unittest", "npm test", "pnpm run build",
                     "yarn run test", "node --test", "jest", "vitest", "go test ./...", "cargo test",
                     "cargo build", "make test", "tsc", "ruff check .", "mypy .", "eslint .", "swift test"]
@@ -427,7 +427,7 @@ class CrewTest(unittest.TestCase):
 
     def test_loop_grep_variants_are_one_command(self):
         # Real pattern from use: the same failing test run through a different grep each time.
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         fail = "FAILED test_runs_check.py::test_stop - AssertionError: 77 != 0\n1 failed, 12 passed in 0.8s"
         self.assertIsNone(self.loop(command="python3 -m pytest -q test_runs_check.py 2>&1 | grep -E 'Error|^E ' | head -30",
                                     response={"stdout": "E   AssertionError: 77 != 0\n" + fail}))
@@ -436,7 +436,7 @@ class CrewTest(unittest.TestCase):
         self.assertIn("`python3 -m pytest -q test_runs_check.py` has failed twice", out["additionalContext"])
 
     def test_loop_piped_exit_code_is_not_trusted(self):
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         # grep found nothing (exit 1) because the tests passed: not a failure.
         for _ in range(3):
             self.assertIsNone(self.loop(command="pytest -q | grep FAILED", event="PostToolUseFailure",
@@ -465,7 +465,7 @@ class CrewTest(unittest.TestCase):
     def test_backup_written_with_undo_and_removed_from_both_locations(self):
         keep = os.path.join(self.tmp, "keep")
         self.crew.keep(self.data, keep)
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         backup = json.load(open(self.crew.BACKUP))
         self.assertEqual(backup["made_by"], "crew")
         self.assertIn('set "model" back to "opus"', backup["undo_by_hand"])
@@ -482,7 +482,7 @@ class CrewTest(unittest.TestCase):
         before = self.raw()
         keep = os.path.join(self.tmp, "keep")
         self.crew.keep(self.data, keep)
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         shutil.rmtree(self.data)
         self.crew.land(self.data)
         self.assertEqual(self.raw(), before)
@@ -491,15 +491,15 @@ class CrewTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(keep, "crew-receipt.json")))
 
     def test_check_reports_backup_without_plugin_data(self):
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         shutil.rmtree(self.data)
         self.assertIn(self.crew.BACKUP, "\n".join(self.crew.check()))
-        self.assertIn("already on", "\n".join(self.crew.takeoff(self.data)))
+        self.assertIn("already on", "\n".join(self.crew.takeoff(self.data, advisor=True)))
 
     def test_foreign_backup_never_deleted_or_used(self):
         keep = os.path.join(self.tmp, "keep")
         self.crew.keep(self.data, keep)
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         foreign = '{"made_by": "someone else", "precious": true}'
         for path in (self.crew.BACKUP, os.path.join(keep, "crew-receipt.json")):
             open(path, "w").write(foreign)
@@ -509,16 +509,27 @@ class CrewTest(unittest.TestCase):
         self.assertIn("Crew is off", "\n".join(self.crew.land(self.data)))
         self.assertNotIn(self.crew.BACKUP, "\n".join(self.crew.check()))
         with self.assertRaises(self.crew.Stop):
-            self.crew.takeoff(self.data)
+            self.crew.takeoff(self.data, advisor=True)
         self.assertEqual(open(self.crew.BACKUP).read(), foreign)
 
     def test_failed_land_retains_backup(self):
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         self.write(None, raw="broken settings")
         with self.assertRaises(self.crew.Stop):
             self.crew.land(self.data)
         self.assertTrue(os.path.exists(self.crew.BACKUP))
         self.assertTrue(os.path.exists(os.path.join(self.data, "receipt.json")))
+
+    def test_advisor_is_opt_in(self):
+        # Plain takeoff leaves the advisor alone and says how to opt in; land restores everything.
+        before = open(self.crew.SETTINGS, "rb").read()
+        out = "\n".join(self.crew.takeoff(self.data))
+        self.assertIn("takeoff advisor", out)
+        s = json.load(open(self.crew.SETTINGS))
+        self.assertNotIn("advisorModel", s)
+        self.assertEqual(s["modelSettings"][self.crew.OPUS_ID]["effortLevel"], "medium")
+        self.crew.land(self.data)
+        self.assertEqual(open(self.crew.SETTINGS, "rb").read(), before)
 
     def test_helper_guard(self):
         import subprocess
@@ -534,7 +545,7 @@ class CrewTest(unittest.TestCase):
         build = {"description": "Fix parser", "prompt": "Fix the date parser in a.py", "subagent_type": "general-purpose"}
         # Off: silent.
         self.assertIsNone(run(build))
-        self.crew.takeoff(self.data)
+        self.crew.takeoff(self.data, advisor=True)
         # On: line added, other fields kept.
         out = run(build)
         self.assertEqual(out["permissionDecision"], "allow")
