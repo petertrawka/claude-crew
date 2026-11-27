@@ -24,6 +24,19 @@ WORK = re.compile(r"\b(edit|fix|write|implement|change|refactor|build|create|upd
                   r"review|decide|design|plan|explain why|judge|test|run)\b", re.I)
 
 
+# Safety lines at the top of a prompt ("Read-only: do not edit, create or send anything.") name edits only to
+# forbid them, so they are not a sign the job needs judgment. Leading sentences like that are skipped.
+SAFETY = re.compile(r"^\s*(read[- ]only\b|do not\b|don't\b|never\b|no edits\b)[^\n.]*(?:[.\n]|$)", re.I)
+
+
+def strip_safety(text):
+    while True:
+        m = SAFETY.match(text)
+        if not m or not m.group(0).strip():
+            return text.strip()
+        text = text[m.end():]
+
+
 def is_search_only(text):
     return bool(SEARCH.search(text)) and not WORK.search(text)
 
@@ -40,6 +53,7 @@ def decide(tool_input):
     if body.lower().startswith(LINE.lower()):
         body = body[len(LINE):].strip()
 
+    body = strip_safety(body)
     desc = tool_input.get("description") or ""
     searchy = is_search_only(body) or (is_search_only(desc) and not WORK.search(body))
     if kind == "general-purpose" and searchy:

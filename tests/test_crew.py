@@ -550,6 +550,16 @@ class CrewTest(unittest.TestCase):
             out = run(t)
             self.assertEqual(out["permissionDecision"], "deny", t)
             self.assertIn("Explore", out["permissionDecisionReason"])
+        # A safety line at the top ("Read-only: do not edit ...") is not edit work: still a search, refused.
+        out = run({"description": "Find calendar code path", "model": "sonnet",
+                   "prompt": "Do not call the advisor tool. Read-only: do not edit, create, send or book anything. "
+                             "Report in under 250 words with file paths.\n\nQuestion: how does a booking reach "
+                             "the calendar? Look in server/ and spec/."})
+        self.assertEqual(out["permissionDecision"], "deny")
+        # A read-only job that asks for judgment is still allowed.
+        self.assertEqual(run({"description": "Second opinion on plan",
+                              "prompt": "Read-only: do not edit any files. Give a second opinion on the plan."})
+                         ["permissionDecision"], "allow")
         # Search that also asks for an edit: allowed (line added).
         self.assertEqual(run({"prompt": "Find the parser and fix the bug", "subagent_type": "general-purpose"})
                          ["permissionDecision"], "allow")
